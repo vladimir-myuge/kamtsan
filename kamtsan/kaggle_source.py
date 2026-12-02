@@ -77,7 +77,7 @@ def download(name: str, version: int, dest: Path) -> Path:
     import zipfile
 
     dest.mkdir(parents=True, exist_ok=True)
-    _api().dataset_download_file(f"{DATASET}/versions/{version}", name, path=str(dest), force=True, quiet=True)
+    _api().dataset_download_file(f"{DATASET}/{version}", name, path=str(dest), force=True, quiet=True, unzip=True)
     base = dest / Path(name).name
     z = base.with_name(base.name + ".zip")
     if z.exists():
