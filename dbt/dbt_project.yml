@@ -1,0 +1,40 @@
+name: kamtsan
+version: "0.1.0"
+config-version: 2
+profile: kamtsan
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  staged_path: "../data/staged"   # relative to this dbt/ folder
+
+models:
+  kamtsan:
+    staging:
+      +materialized: ephemeral   # views would hold a relative parquet path; marts are self-contained tables
+    marts:
+      +materialized: table
+    web:
+      +materialized: table   # small tables exported to web/data by kamtsan.export_web
+
+seeds:
+  kamtsan:
+    settlements:
+      +column_types:
+        city_code: integer
+        city_name_he: varchar
+        city_name_en: varchar
+    beer_brands:
+      +column_types:
+        needs_beer_word: boolean
+    store_geo:
+      +column_types:
+        chain_id: varchar
+        store_id: integer
+        lat: double
+        lon: double

@@ -1,0 +1,17 @@
+brand_id,name_en,name_he,pattern,needs_beer_word
+goldstar,Goldstar,גולדסטאר,(^|[^א-ת])גולד ?סטאר|goldstar,false
+maccabi,Maccabi,מכבי,(^|[^א-ת])מכבי($|[^א-ת]),true
+carlsberg,Carlsberg,קרלסברג,(^|[^א-ת])קרלסברג|carlsberg,false
+heineken,Heineken,הייניקן,(^|[^א-ת])היי?ני?קן|heineken,false
+tuborg,Tuborg,טובורג,(^|[^א-ת])טובורג|tuborg,false
+corona,Corona,קורונה,(^|[^א-ת])קורונ(ה|יטה)|corona,true
+stella,Stella Artois,סטלה ארטואה,(^|[^א-ת])סטלה|stella artois,false
+weihenstephan,Weihenstephan,ויינשטפן,(^|[^א-ת])ויינשטפן|weihenstephan,false
+paulaner,Paulaner,פאולנר,(^|[^א-ת])פאולנר|paulaner,false
+becks,Beck's,בקס,(^|[^א-ת])בקס($|[^א-ת])|beck.?s,true
+budweiser,Budweiser,באדוויזר,(^|[^א-ת])באדוויזר|budweiser,false
+kronenbourg,Kronenbourg 1664,1664,1664,true
+krombacher,Krombacher,קרומבאכר,(^|[^א-ת])קרומבאכר|krombacher,false
+guinness,Guinness,גינס,(^|[^א-ת])גינס($|[^א-ת])|guinness,false
+malka,Malka,מלכה,(^|[^א-ת])מלכה($|[^א-ת]),true
+estrella,Estrella Damm,אסטרייה דאם,(^|[^א-ת])אסטרי[יא]+ה|estrella,false

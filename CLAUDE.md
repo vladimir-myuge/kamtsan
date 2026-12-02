@@ -1,0 +1,130 @@
+# Kamtsan (קמצן)
+
+Pet project: find where a product is cheapest in Israel, using the open price files
+published under the food-sector price transparency law (חוק קידום התחרות בענף המזון).
+
+**MVP:** user types a product ("בירה") → stores with the lowest price, globally or within
+N km of a point. Later wrapped in a Telegram bot.
+
+## Status / roadmap
+- **Step 1 (done):** Stores + PriceFull for SHUFERSAL, DOR_ALON (AM:PM), SUPER_YUDA, TIV_TAAM,
+  VICTORY_NEW_SOURCE → DuckDB.
+- **Promotions (done):** PromoFull → `promotions`, `promotion_items`, `prices_effective` (best price with promos).
+- **Step 2 (in progress):** geocoding done via Nominatim (`kamtsan/geocode.py`); radius search (haversine) next.
+- **Beer map (done):** static site `web/` (Leaflet + OSM tiles): pick one of the top-10 beer brands or
+  "cheapest beer", price per liter pins, cheapest in view highlighted.
+- Later: more chains, intraday Price/Promo update files, product search quality, Telegram bot.
+
+## Pipeline
+```
+python -m kamtsan.pipeline                 # download → stage → dbt build → report
+python -m kamtsan.download [--chains ..] [--limit N]   # XML into data/raw/<date>/<ChainFolder>/
+python -m kamtsan.stage [--date D] [--force]           # XML → data/staged/<stores|prices|promos|promo_items>/<date>/<CHAIN>/*.parquet
+cd dbt && ../.venv/Scripts/dbt build --profiles-dir .  # parquet → data/kamtsan.duckdb
+python -m kamtsan.report [--q "חלב"]                   # coverage stats + sample search
+python -m kamtsan.geocode [--retry-city]              # new/changed stores → dbt/seeds/store_geo.csv
+python -m kamtsan.export_web                          # web_beer_* tables → web/data/beer.js
+python -m http.server 8000 -d web                     # open http://localhost:8000
+```
+Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
+
+## Decisions
+- **Sources:** OpenIsraeliSupermarkets packages. `il-supermarket-scraper` (import `il_supermarket_scarper`,
+  sic) downloads and unpacks gz/zip; `il-supermarket-parser` (import `il_supermarket_parsers`) parses XML and
+  already normalizes the per-chain schemas/encodings to the same lowercase field names
+  (`itemcode, itemprice, unitofmeasureprice, quantity, unitqty, ...`). Don't write our own XML parser.
+- **Chain names** are `ScraperFactory`/`ParserFactory` member names. AM:PM has no scraper of its own:
+  it is `DOR_ALON` (sub_chain_name `AM:PM`; Dor Alon also has Alonit etc.). List in `kamtsan/config.py`.
+- **Python 3.12** venv (`uv venv --python 3.12`): the scraper pins `lxml<6`, no wheels for 3.14.
+- **Layers:** raw XML (kept forever, re-parsable) → staged parquet (all VARCHAR, one per XML, skipped if
+  present; `--force` after a parser upgrade) → dbt (typing, cleaning, marts) → DuckDB. `data/` is gitignored.
+- **dbt** (dbt-core + dbt-duckdb, both free/OSS; dbt Cloud not used). Staging models are *ephemeral* on
+  purpose: DuckDB views would store the relative parquet path and break outside `dbt/`. Marts are tables,
+  so the .duckdb file is self-contained. Tests are local generic macros (no packages).
+- **Schema** (marts): `stores(chain_id, store_id, chain, chain_name, sub_chain_*, name, address, city,
+  city_code, zip_code, lat, lon, snapshot_date)`; `products(barcode, name, manufacturer, quantity,
+  unit_of_measure, has_internal_code, chains_cnt)`; `prices(chain_id, store_id, barcode, price, unit_price,
+  unit_price_unit, unit_price_basis, price_per_std, std_unit, price_per_std_source, is_weighted,
+  price_updated_at, snapshot_date)`; `promotions` (headers, `is_club_only`, `requires_coupon`);
+  `promotion_items` (promotion × barcode, `promo_unit_price`, `is_active`, `requires_min_purchase`);
+  `prices_effective` = prices + best open promo (`promo_*`) + best club/coupon promo (`club_promo_*`) +
+  `best_price`, `best_price_per_std`; view `prices_latest` = latest snapshot of `prices_effective`.
+  `chain_id` is the GS1 chain code string.
+- **Several Full files per store per day:** only the latest file (max file_name) per chain/store/snapshot
+  is used (`latest_file_only` macro).
+- **Promotions:** `stage.py:flatten_promos` turns the nested Groups format (promotion → group → items)
+  into header and item parquet. `reward_type` semantics were inferred from data, not a spec (see header of
+  `promotion_items.sql`). `promo_unit_price` is set only when unambiguous: bundle of ≥2 units →
+  discounted_price / min_qty; reward_type 1/2/3 single unit → discounted_price; and it must be below the
+  shelf price but ≥ 20% of it. Gifts, "1+1", "second at 50%", basket thresholds stay NULL.
+  Club = `clubid` not starting with `0`. `best_price` uses only open deals (no club/coupon/min basket).
+  Checked against "N ב X" descriptions: ~91% exact, the rest explained by Eilat (below), deposit items
+  (פקדון, ~4% off) and false regex hits. Promo days/hours restrictions are ignored for now.
+- **DuckDB `arg_min` skips rows whose argument is NULL**; use `arg_min_null` when picking several
+  columns from the same row.
+- **City** in the Stores files of all 3 chains is a CBS settlement code (סמל יישוב), mapped to a name via
+  seed `dbt/seeds/settlements.csv` (from data.gov.il resource 5c78e9fa-c2e2-4771-93ff-7f400a12f7ba).
+- **Units:** chains spell units many ways; `norm_unit` maps to g/kg/ml/l/unit/m. `price_per_std` is our
+  comparable price per 1 kg / 1 l / 1 unit / 1 m: row quantity → barcode reference quantity (mode of sane
+  values across stores) → published unit price, each gated by `sane_pack`. Compare only within one std_unit.
+- **products** take the most common value per barcode across stores; `item_type=0` codes are
+  chain-internal and can collide across chains.
+
+## Known data quirks
+- Super Yuda: many `לא ידוע` placeholders, unit_price 0 in ~30% of rows, quantities like 11880 for a 6-pack
+  or 500 with unit "יחידה". Handled by the sanity rules above; ~84% of their rows get `price_per_std`.
+- A few store_ids in PriceFull are absent from the Stores file (9 Shufersal, Super Yuda 999):
+  dbt test `relationships_combo` warns, doesn't fail.
+- Scraper on Windows sometimes logs `WinError 5` replacing its status JSON; re-running download fills gaps.
+- "בירה" also matches malt drinks (נשר מאלט); search quality is a later concern.
+- Eilat is VAT-free: Eilat stores publish prices and promo prices without VAT, so they often win
+  "cheapest" globally. The radius filter (step 2) makes that harmless.
+- Some published unit prices are off by 100x (Super Yuda): the published unit price is accepted only if the
+  pack size it implies matches the row quantity.
+
+## Geocoding
+- Nominatim, 1 req/s, generic User-Agent (no personal data). Results cached in `dbt/seeds/store_geo.csv`
+  (kept in git); only stores with a new/changed address are queried. First run ~600 stores ≈ 1.5 h because
+  rural addresses ("כביש 4", "צומת ...") fall through up to 4 query variants before the city-centre fallback.
+- `precision`: `street` or `city` (centre of the settlement). `stores` joins coordinates only if the cached
+  address equals the current one. Street hits > 15 km from the city centre are rejected.
+- Tried and rejected: Photon (komoot) does not understand Hebrew addresses. Faster options need keys:
+  GovMap (Israeli gov, token), Google Geocoding (API key + billing account, free quota is enough).
+
+## Beer map (web/)
+- dbt `models/web/`: `beer_products` (brand via seed `beer_brands.csv` regexes with Hebrew word boundaries;
+  excludes malt, shandy, non-alcoholic; `name_volume_l` parsed from the name), `web_beer_prices` (per store:
+  cheapest offer per liter per brand + brand `all`), `web_beer_brands` (top 10 by store coverage + `all`).
+- Volume: if the name states a pack volume that disagrees with the chain's quantity by >1.5x the name wins;
+  branded offers below half the brand's median shelf price/liter are `is_suspect` and never shown as cheapest
+  (example: Dor Alon publishes a single Paulaner 330 ml bottle as 1.32 l).
+- Data is exported as `web/data/beer.js` (`window.BEER_DATA`) so no backend is needed. OSM tiles need an
+  http(s) page (Referer), so serve `web/` instead of opening the file. CARTO basemaps now require a key.
+- UI: English labels, Hebrew product names (`unicode-bidi: plaintext`). Pins: colour by rank among stores in
+  the current view; gold ★ = every store at the minimum price in view (all ties starred, by user's choice); dots below zoom 12; dashed = city-precision location
+  (spread on a small circle). URL hash keeps brands/promo toggle/view: `#b=goldstar,maccabi&p=1&z=14&ll=32.08,34.78`.
+- Beer filter is multi-select (checkboxes): with several brands ticked each store shows its cheapest
+  offer among them; no brand ticked = "Any beer" (`offers.all`).
+
+## Cloud / deployment (prepared, not live yet)
+- Target: GitHub repo + GitHub Actions daily cron (`.github/workflows/daily.yml`) → database in MotherDuck
+  (`KAMTSAN_DB=md:kamtsan`, secret `MOTHERDUCK_TOKEN`) → `web/` deployed to GitHub Pages.
+- `KAMTSAN_DB` is read by `kamtsan/config.py` and `dbt/profiles.yml`; default is the local file.
+- History marts are **incremental** so an ephemeral runner (no old raw/staged files) keeps history:
+  `prices`, `promotions`, `promotion_items`, `prices_effective` delete+insert by `snapshot_date`;
+  `stores` by (chain_id, store_id); `products` by barcode (`snapshot_date` = last seen).
+  Locally `dbt build --full-refresh` rebuilds everything from `data/staged`; verified equal row counts.
+- Risk: OpenIsraeliSupermarkets scrape on a self-hosted runner; some chain sites may block GitHub-hosted
+  IPs. Fallback: read the org's daily Kaggle dataset (erlichsefi/israeli-supermarkets-2024) instead of
+  scraping. Victory's first download returned 20 of 70 PriceFull files; a second run fetched the rest,
+  `download.py` therefore makes two passes per file type.
+
+## Kaggle as a data source (evaluated, not implemented)
+- https://www.kaggle.com/datasets/erlichsefi/israeli-supermarkets-2024 — the org's daily dump, all chains,
+  parser output as CSV per chain: `<chain>/price_full_file_<chain>.csv`, `promo_full_file_...`,
+  `store_file_...` (+ update files and scraper json). 362 files, 22.5 GB total; our 5 chains' full files
+  ≈ 5.5 GB/day (Shufersal promo_full 1.5 GB). Updated daily (files dated ~10:45 UTC on 2026-12-01).
+- License CC BY-NC-SA 3.0 IGO: non-commercial, attribution, share-alike. The chains' own files carry no
+  such restriction, which is a reason to keep our scraper.
+- Download needs a Kaggle API token (anonymous download returns 404). CSV layout still to be checked:
+  the parser's CSV writer leaves root fields (chainid, file_name, ...) empty after a file's first row.

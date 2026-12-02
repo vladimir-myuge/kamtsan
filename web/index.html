@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamtsan · where beer is cheapest</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <span class="logo">קמצן</span>
+      <span class="tagline">where beer is cheapest</span>
+    </div>
+    <div class="controls">
+      <div class="filter">
+        <span class="muted">Beer</span>
+        <button id="brand-btn" type="button" aria-haspopup="true">Any beer ▾</button>
+        <div id="brand-menu" class="menu" hidden></div>
+      </div>
+      <label class="toggle" title="Include promotions open to every shopper">
+        <input type="checkbox" id="promos" checked>
+        <span>include deals</span>
+      </label>
+      <button id="locate" type="button" title="Show stores near me">📍 Near me</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <section class="best" id="best"></section>
+      <h2 class="list-title">Cheapest on the map <span id="count"></span></h2>
+      <ol class="list" id="list"></ol>
+      <footer class="note">
+        Price per liter, adjusted for pack size. Multi-buy deals ("2 for X") count if you buy the
+        minimum quantity. Club-only deals are shown separately and not used in the ranking.
+        Eilat prices exclude VAT. Data: chains' open price files under the Israeli price transparency law,
+        <span id="snapshot"></span>. Chains: <span id="chains"></span>.
+      </footer>
+    </aside>
+    <div id="map" class="map"></div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="data/beer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

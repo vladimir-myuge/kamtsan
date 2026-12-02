@@ -1,0 +1,70 @@
+# Daily refresh in the cloud: scrape -> parse -> dbt into MotherDuck -> geocode new stores
+# -> export web data -> deploy web/ to GitHub Pages.
+#
+# Needs:
+#   secret MOTHERDUCK_TOKEN          (motherduck.com, free tier)
+#   Settings -> Pages -> Source: "GitHub Actions"
+#
+# Caveat: OpenIsraeliSupermarkets run their own scraping on a self-hosted runner. Some chain
+# sites may refuse GitHub-hosted (non-Israeli) IPs; check the first runs' download step.
+name: daily-refresh
+
+on:
+  schedule:
+    - cron: "30 4 * * *"   # 06:30-07:30 Israel time, after the chains' night uploads
+  workflow_dispatch:
+
+permissions:
+  contents: write      # commit the geocode cache
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      KAMTSAN_DB: "md:kamtsan"
+      MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Pipeline
+        run: python -m kamtsan.pipeline
+
+      - name: Commit geocode cache
+        run: |
+          if ! git diff --quiet -- dbt/seeds/store_geo.csv; then
+            git config user.name "kamtsan-bot"
+            git config user.email "kamtsan-bot@users.noreply.github.com"
+            git add dbt/seeds/store_geo.csv
+            git commit -m "Update store geocode cache"
+            git push
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

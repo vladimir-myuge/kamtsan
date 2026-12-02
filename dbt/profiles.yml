@@ -1,0 +1,8 @@
+kamtsan:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # KAMTSAN_DB: absolute path, or "md:kamtsan" for MotherDuck (needs MOTHERDUCK_TOKEN)
+      path: "{{ env_var('KAMTSAN_DB', '../data/kamtsan.duckdb') }}"
+      threads: 4

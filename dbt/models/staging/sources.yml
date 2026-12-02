@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: staged
+    description: >
+      Parquet written by `python -m kamtsan.stage` from raw XML, one file per XML,
+      all columns VARCHAR, lowercased names from il_supermarket_parsers.
+      Layout: staged/<kind>/<snapshot_date>/<CHAIN>/<xml-name>.parquet
+    meta:
+      external_location: "read_parquet('{{ var('staged_path') }}/{name}/*/*/*.parquet', union_by_name = true)"
+    tables:
+      - name: stores
+      - name: prices
+      - name: promos
+        description: PromoFull promotion headers, one row per promotion per store file.
+      - name: promo_items
+        description: PromoFull flattened to promotion x group x item (see kamtsan/stage.py flatten_promos).
