@@ -14,8 +14,8 @@ N km of a point. Later wrapped in a Telegram bot.
 - **Beer map (done):** static site `web/` (Leaflet + OSM tiles): pick one of the top-10 beer brands or
   "cheapest beer", price per liter pins, cheapest in view highlighted.
 - **Discount chains (in progress, 2026-12-02):** RAMI_LEVY, OSHER_AD, KESHET (קשת טעמים), YOHANANOF,
-  HAZI_HINAM, MAHSANI_ASHUK_NEW_SOURCE, ZOL_VEBEGADOL. Mahsani Ashuk is on laibcatalog.co.il like Victory,
-  so in the cloud it comes from Kaggle too.
+  HAZI_HINAM, MAHSANI_ASHUK_NEW_SOURCE, ZOL_VEBEGADOL. In the cloud Mahsani Ashuk (laibcatalog.co.il like
+  Victory, timeout) and Hazi Hinam (shop.hazi-hinam.co.il answers 403 to GitHub IPs) come from Kaggle too.
 - Later: more chains, intraday Price/Promo update files, product search quality, Telegram bot.
 
 ## Pipeline
@@ -145,8 +145,10 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 - Why: laibcatalog.co.il (Victory) times out from GitHub-hosted runners. Set in `daily.yml` with secret
   `KAGGLE_TOKEN` (new-style `KGAT_...` token, used via the official `kaggle` package as `KAGGLE_API_TOKEN`;
   raw REST download URLs return 404 with it). Listing versions/files works anonymously.
-- Some daily versions lack a chain (v740 on 2026-12-02 had no Victory CSVs), so `kaggle_source.find_version`
-  takes the newest of the last 5 versions that has it; data older than 2 days is skipped for the day
+- Some daily versions lack a chain or a file (v740 on 2026-12-02: no Victory CSVs, no Mahsani Ashuk store
+  file, Mahsani prices for only 19 of 72 stores), so `kaggle_source.find_files` takes, per file type, the
+  2 newest of the last 5 versions that have it and keeps the latest file per store across them (a file in
+  both versions is taken from the newer one); stores file: newest version only, may be 7 days old; data older than 2 days is skipped for the day
   (`price_observations` keeps the chain's history open). The CSV holds ~2 days of files; we keep the latest
   file per store and stage it under the run date, one parquet per source XML, exactly like `stage.py`.
 - CSV encoding of the dump: a cell equal to the cell above is left empty (not only root fields:

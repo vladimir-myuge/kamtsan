@@ -6,7 +6,7 @@
 #   secret KAGGLE_TOKEN              (kaggle.com API token, for chains in KAMTSAN_KAGGLE_CHAINS)
 #   Settings -> Pages -> Source: "GitHub Actions"
 #
-# Victory and Mahsani Ashuk (laibcatalog.co.il) time out from GitHub-hosted runners, so they are taken from
+# Victory, Mahsani Ashuk (laibcatalog.co.il, timeout) and Hazi Hinam (403) block GitHub-hosted runners; taken from
 # the OpenIsraeliSupermarkets Kaggle dump (kamtsan/kaggle_source.py) instead of being scraped.
 name: daily-refresh
 
@@ -32,7 +32,7 @@ jobs:
       KAMTSAN_DB: "md:kamtsan"
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
       KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
-      KAMTSAN_KAGGLE_CHAINS: "VICTORY_NEW_SOURCE,MAHSANI_ASHUK_NEW_SOURCE"
+      KAMTSAN_KAGGLE_CHAINS: "VICTORY_NEW_SOURCE,MAHSANI_ASHUK_NEW_SOURCE,HAZI_HINAM"
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4

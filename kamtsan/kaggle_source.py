@@ -51,21 +51,22 @@ def list_files(version: int) -> dict[str, dict]:
             return out
 
 
-def find_files(chain: str, lookback: int = 5) -> dict[str, tuple[int, dict]]:
-    """For each of our file types: (version, file meta) of the newest of the last `lookback` dataset
-    versions that has it. Folder = chain name without underscores (victorynewsource)."""
+def find_files(chain: str, lookback: int = 5, per_type: int = 2) -> dict[str, list[tuple[int, dict]]]:
+    """For each of our file types: [(version, file meta)] of the newest `per_type` of the last `lookback`
+    dataset versions that have it, newest first. Several versions because a day's dump can be partial
+    (2026-12-02: Mahsani Ashuk with 19 of 72 stores). Folder = chain name without underscores."""
     folder, c = chain.lower().replace("_", ""), chain.lower()
     want = {ft: f"{folder}/{p.format(c=c)}" for ft, p in FILE.items()}
-    found: dict[str, tuple[int, dict]] = {}
+    found: dict[str, list[tuple[int, dict]]] = {ft: [] for ft in want}
     cur = current_version()
     for v in range(cur, cur - lookback, -1):
         files = list_files(v)
         for ft, name in want.items():
-            if ft not in found and name in files:
-                found[ft] = (v, files[name])
-        if len(found) == len(want):
+            if len(found[ft]) < per_type and name in files:
+                found[ft].append((v, files[name]))
+        if all(len(x) == per_type for x in found.values()):
             break
-    return found
+    return {ft: x for ft, x in found.items() if x}
 
 
 def _api():
@@ -121,6 +122,8 @@ def stage(chain: str, day: str, force: bool = False) -> None:
     for XML: one parquet per source XML, only the latest file per store. A file type whose newest data
     is too old is skipped for the day."""
     from .config import STAGED
+    import pandas as pd
+
     from .stage import KIND, _write, flatten_promos
 
     found = find_files(chain)
@@ -129,23 +132,29 @@ def stage(chain: str, day: str, force: bool = False) -> None:
         if ft not in found:
             print(f"kaggle: no recent version has {chain} {kind}, skipped")
             continue
-        v, meta = found[ft]
         out_dir = STAGED / kind / day / chain
         if out_dir.exists() and any(out_dir.glob("*.parquet")) and not force:
             print(f"kaggle: {kind} for {chain} already staged")
             continue
-        path = download(meta["name"], v, DATA / "kaggle" / str(v))
-        df = read_dump_csv(path)
-        latest = df["file_name"].map(_file_date).max()
-        age = (dt.date.fromisoformat(day) - dt.date.fromisoformat(latest)).days
-        if age > MAX_AGE_DAYS[ft]:
-            print(f"kaggle v{v}: newest {chain} {kind} is from {latest} ({age} days old), skipped")
+        versions = found[ft][:1] if ft == "STORE_FILE" else found[ft]
+        parts = []
+        for v, meta in versions:
+            path = download(meta["name"], v, DATA / "kaggle" / str(v))
+            part = read_dump_csv(path)
             path.unlink()
+            seen = set().union(*(set(x["file_name"]) for x in parts)) if parts else set()
+            parts.append(part[~part["file_name"].isin(seen)])   # a file present in both: newest version
+        df = pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
+        df["_date"] = df["file_name"].map(_file_date)
+        df = df[df["_date"].map(lambda d: d is not None and
+                                (dt.date.fromisoformat(day) - dt.date.fromisoformat(d)).days <= MAX_AGE_DAYS[ft])]
+        if df.empty:
+            print(f"kaggle {[v for v, _ in versions]}: no {chain} {kind} newer than {MAX_AGE_DAYS[ft]} days, skipped")
             continue
-        # latest file per store (Stores: the latest file overall)
+        # latest file per store (Stores: the latest file overall); the same file can be in both versions
         names = (df.groupby("storeid")["file_name"].max().tolist() if ft != "STORE_FILE"
                  else [df["file_name"].max()])
-        df = df[df["file_name"].isin(set(names))]
+        df = df[df["file_name"].isin(set(names))].drop(columns="_date")
         n = 0
         for name, part in df.groupby("file_name", sort=False):
             stem = Path(name).stem + ".parquet"
@@ -158,8 +167,9 @@ def stage(chain: str, day: str, force: bool = False) -> None:
                 n += _write(headers, chain, day, str(out_dir / stem))   # header file last = "done" marker
             else:
                 n += _write(part.to_dict("records"), chain, day, str(out_dir / stem))
-        print(f"kaggle v{v}: {chain} {kind}: {len(names)} files, {n} rows, data from {latest}")
-        path.unlink()
+        dates = sorted({_file_date(x) for x in names})
+        print(f"kaggle {[v for v, _ in versions]}: {chain} {kind}: {len(names)} files, {n} rows, "
+              f"data from {dates[0]}..{dates[-1]}")
 
 
 def main() -> None:
