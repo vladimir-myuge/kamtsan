@@ -12,37 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Diagnose auth
-        run: |
-          python - <<'PY'
-          import os, json
-          t = os.environ["KAGGLE_TOKEN"].strip()
-          print("len", len(t), "json" if t.startswith("{") else "", "colon" if ":" in t else "", "KGAT" if t.startswith("KGAT_") else "")
-          PY
-          set +e; pip -q install kaggle six
-          export KAGGLE_API_TOKEN="$KAGGLE_TOKEN"
-          kaggle --version
-          kaggle datasets files erlichsefi/israeli-supermarkets-2024 --page-size 3 || true
-          mkdir -p data/kaggle_probe
-          kaggle datasets download erlichsefi/israeli-supermarkets-2024 -f shufersal/store_file_shufersal.csv -p data/kaggle_probe && ls -la data/kaggle_probe || true
-          for v in 740 739; do
-            for auth in bearer basic; do
-              code=$(python - "$v" "$auth" <<'PY'
-          import os, sys, base64, urllib.request
-          v, auth = sys.argv[1], sys.argv[2]
-          t = os.environ["KAGGLE_TOKEN"].strip()
-          h = "Bearer " + t if auth == "bearer" else "Basic " + base64.b64encode(t.encode()).decode()
-          u = f"https://www.kaggle.com/api/v1/datasets/download/erlichsefi/israeli-supermarkets-2024/shufersal/store_file_shufersal.csv?datasetVersionNumber={v}"
-          try:
-              r = urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": h, "User-Agent": "kamtsan"}))
-              print(r.status, r.headers.get("Content-Type"), len(r.read()))
-          except Exception as e:
-              print(e)
-          PY
-              ); echo "v$v $auth: $code"
-            done
-          done
+      - run: pip -q install kaggle six duckdb==2.0.1
+      - run: python -m kamtsan.kaggle_source --probe
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: kaggle-probe
           path: data/kaggle_probe

@@ -4,15 +4,14 @@ the OpenIsraeliSupermarkets daily dump on Kaggle (erlichsefi/israeli-supermarket
 The dump holds the parser output as one CSV per chain and file type. Some daily versions miss a
 chain (the org's own scrape failed), so we take the newest version that has it.
 
-Auth: env KAGGLE_TOKEN = a new-style API token (sent as Bearer), or the contents of kaggle.json,
-or "username:key" (sent as HTTP basic auth). Listing works without auth, downloads do not.
+Auth: env KAGGLE_TOKEN = a Kaggle API token (KGAT_...), used through the official `kaggle` package.
+Listing versions/files works without auth (public REST endpoint), downloads do not.
 
 License of the dump: CC BY-NC-SA 3.0 IGO (non-commercial, attribution, share-alike).
 
     python -m kamtsan.kaggle_source --probe       # print CSV headers and sample rows
 """
 import argparse
-import base64
 import json
 import os
 import urllib.parse
@@ -31,20 +30,8 @@ FILE = {  # our file type -> CSV name pattern in the dump
 }
 
 
-def _auth_header() -> dict:
-    tok = (os.environ.get("KAGGLE_TOKEN") or "").strip()
-    if not tok:
-        raise SystemExit("KAGGLE_TOKEN is not set")
-    if tok.startswith("{"):
-        j = json.loads(tok)
-        tok = f"{j['username']}:{j['key']}"
-    if ":" in tok:
-        return {"Authorization": "Basic " + base64.b64encode(tok.encode()).decode()}
-    return {"Authorization": "Bearer " + tok}
-
-
-def _get(url: str, auth: bool = False):
-    req = urllib.request.Request(url, headers={"User-Agent": "kamtsan", **(_auth_header() if auth else {})})
+def _get(url: str):
+    req = urllib.request.Request(url, headers={"User-Agent": "kamtsan"})
     return urllib.request.urlopen(req, timeout=120)
 
 
@@ -76,13 +63,35 @@ def find_version(chain: str, lookback: int = 5) -> tuple[int, dict[str, dict]] |
     return None
 
 
-def open_file(name: str, version: int):
-    q = urllib.parse.urlencode({"datasetVersionNumber": version})
-    path = urllib.parse.quote(name)
-    return _get(f"{API}/datasets/download/{DATASET}/{path}?{q}", auth=True)
+def _api():
+    os.environ.setdefault("KAGGLE_API_TOKEN", (os.environ.get("KAGGLE_TOKEN") or "").strip())
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    api = KaggleApi()
+    api.authenticate()
+    return api
 
 
-def probe(chain: str = "VICTORY_NEW_SOURCE", lines: int = 4000) -> None:
+def download(name: str, version: int, dest: Path) -> Path:
+    """Download one file of a dataset version; returns the local CSV path (unzipped if needed)."""
+    import zipfile
+
+    dest.mkdir(parents=True, exist_ok=True)
+    _api().dataset_download_file(f"{DATASET}/versions/{version}", name, path=str(dest), force=True, quiet=True)
+    base = dest / Path(name).name
+    z = base.with_name(base.name + ".zip")
+    if z.exists():
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(dest)
+        z.unlink()
+    if not base.exists():
+        raise FileNotFoundError(f"kaggle download of {name} produced {list(dest.iterdir())}")
+    return base
+
+
+def probe(chain: str = "VICTORY_NEW_SOURCE", lines: int = 3000) -> None:
+    import duckdb
+
     found = find_version(chain)
     if not found:
         raise SystemExit("no version with the chain")
@@ -90,22 +99,27 @@ def probe(chain: str = "VICTORY_NEW_SOURCE", lines: int = 4000) -> None:
     out = DATA / "kaggle_probe"
     out.mkdir(parents=True, exist_ok=True)
     for ft, meta in files.items():
-        print(f"v{v} {meta['name']} {meta['totalBytes']} bytes, created {meta['creationDate']}")
-        r = open_file(meta["name"], v)
-        print("  content-type:", r.headers.get("Content-Type"), "encoding:", r.headers.get("Content-Encoding"))
-        head = r.read(64)
-        dst = out / Path(meta["name"]).name
-        with open(dst, "wb") as f:
-            f.write(head)
-            if head[:2] == b"PK":                 # zipped: keep the whole file
-                while chunk := r.read(1 << 20):
-                    f.write(chunk)
-            else:
-                for i, line in enumerate(r):
-                    if i >= lines:
-                        break
-                    f.write(line)
-        print(f"  saved {dst} ({dst.stat().st_size} bytes), starts with {head[:2]!r}")
+        print(f"=== v{v} {meta['name']} {meta['totalBytes']} bytes, created {meta['creationDate']}")
+        path = download(meta["name"], v, DATA / "kaggle" / str(v))
+        with open(path, "rb") as src, open(out / path.name, "wb") as dst:
+            for i, line in enumerate(src):
+                if i >= lines:
+                    break
+                dst.write(line)
+        con = duckdb.connect()
+        rel = f"read_csv('{path.as_posix()}', all_varchar=true, header=true)"
+        cols = [r[0] for r in con.execute(f"describe select * from {rel}").fetchall()]
+        print("columns:", cols)
+        print("rows:", con.execute(f"select count(*) from {rel}").fetchone()[0])
+        for c in ("file_name", "chainid", "storeid", "subchainid", "bikoretno"):
+            if c in cols:
+                n = con.execute(f"select count(*) filter (where {c} is null or trim({c}) = ''), "
+                                f"count(distinct {c}) from {rel}").fetchone()
+                print(f"  {c}: empty={n[0]} distinct={n[1]}")
+        if "file_name" in cols:
+            print("  file_name dates:", con.execute(
+                f"select regexp_extract(file_name, '-(20[0-9]{{6}})', 1) d, count(distinct file_name), count(*) "
+                f"from {rel} group by 1 order by 1").fetchall())
 
 
 def main() -> None:
