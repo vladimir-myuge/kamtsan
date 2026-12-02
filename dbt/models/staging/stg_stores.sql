@@ -7,7 +7,7 @@ select
     {{ clean_text('subchainname') }}    as sub_chain_name,
     try_cast(storeid as integer)        as store_id,
     {{ clean_text('storename') }}       as name,
-    {{ clean_text('address') }}         as address,
+    regexp_replace({{ clean_text('address') }}, '\s+', ' ', 'g') as address,   -- some addresses contain newlines
     {{ clean_text('city') }}            as city_raw,
     {{ clean_text('zipcode') }}         as zip_code,
     try_cast(storetype as integer)      as store_type,

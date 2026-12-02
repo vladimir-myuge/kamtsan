@@ -153,7 +153,8 @@ def main() -> None:
     todo = []
     for chain_id, store_id, address, city, name in stores:
         old = cache.get((chain_id, store_id))
-        if old and old["address"] == address and old["city"] == city:
+        same = lambda a, b: " ".join((a or "").split()) == " ".join((b or "").split())  # ignore CR/LF, spaces
+        if old and same(old["address"], address) and same(old["city"], city):
             # unresolved stores are always retried; city-level ones only on request
             if old["precision"] != "none" and not (args.retry_city and old["precision"] != "street"):
                 continue
