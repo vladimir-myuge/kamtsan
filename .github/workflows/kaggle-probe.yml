@@ -19,7 +19,7 @@ jobs:
           t = os.environ["KAGGLE_TOKEN"].strip()
           print("len", len(t), "json" if t.startswith("{") else "", "colon" if ":" in t else "", "KGAT" if t.startswith("KGAT_") else "")
           PY
-          pip -q install kaggle
+          set +e; pip -q install kaggle six
           export KAGGLE_API_TOKEN="$KAGGLE_TOKEN"
           kaggle --version
           kaggle datasets files erlichsefi/israeli-supermarkets-2024 --page-size 3 || true
