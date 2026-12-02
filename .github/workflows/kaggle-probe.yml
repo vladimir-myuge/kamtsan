@@ -1,0 +1,19 @@
+# Temporary: inspect the Kaggle CSV layout for Victory. Delete after use.
+name: kaggle-probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m kamtsan.kaggle_source --probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-probe
+          path: data/kaggle_probe
