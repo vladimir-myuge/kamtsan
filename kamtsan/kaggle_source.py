@@ -78,14 +78,14 @@ def download(name: str, version: int, dest: Path) -> Path:
 
     dest.mkdir(parents=True, exist_ok=True)
     _api().dataset_download_file(f"{DATASET}/{version}", name, path=str(dest), force=True, quiet=True, unzip=True)
-    base = dest / Path(name).name
+    base = dest / name                       # the client keeps the folder part of the name
     z = base.with_name(base.name + ".zip")
     if z.exists():
         with zipfile.ZipFile(z) as zf:
             zf.extractall(dest)
         z.unlink()
     if not base.exists():
-        raise FileNotFoundError(f"kaggle download of {name} produced {list(dest.iterdir())}")
+        raise FileNotFoundError(f"kaggle download of {name} produced {[str(x) for x in dest.rglob('*')]}")
     return base
 
 
