@@ -3,10 +3,11 @@
 #
 # Needs:
 #   secret MOTHERDUCK_TOKEN          (motherduck.com, free tier)
+#   secret KAGGLE_TOKEN              (kaggle.com API token, for chains in KAMTSAN_KAGGLE_CHAINS)
 #   Settings -> Pages -> Source: "GitHub Actions"
 #
-# Caveat: OpenIsraeliSupermarkets run their own scraping on a self-hosted runner. Some chain
-# sites may refuse GitHub-hosted (non-Israeli) IPs; check the first runs' download step.
+# Victory's site (laibcatalog.co.il) times out from GitHub-hosted runners, so Victory is taken from
+# the OpenIsraeliSupermarkets Kaggle dump (kamtsan/kaggle_source.py) instead of being scraped.
 name: daily-refresh
 
 on:
@@ -30,6 +31,8 @@ jobs:
     env:
       KAMTSAN_DB: "md:kamtsan"
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+      KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+      KAMTSAN_KAGGLE_CHAINS: "VICTORY_NEW_SOURCE"
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4

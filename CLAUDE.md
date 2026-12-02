@@ -106,7 +106,7 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 - Beer filter is multi-select (checkboxes): with several brands ticked each store shows its cheapest
   offer among them; no brand ticked = "Any beer" (`offers.all`).
 
-## Cloud / deployment (being set up: public GitHub repo, MotherDuck, own scraper as source)
+## Cloud / deployment (live: github.com/vladimir-myuge/kamtsan → vladimir-myuge.github.io/kamtsan)
 - Target: GitHub repo + GitHub Actions daily cron (`.github/workflows/daily.yml`) → database in MotherDuck
   (`KAMTSAN_DB=md:kamtsan`, secret `MOTHERDUCK_TOKEN`) → `web/` deployed to GitHub Pages.
 - `KAMTSAN_DB` is read by `kamtsan/config.py` and `dbt/profiles.yml`; default is the local file.
@@ -123,17 +123,24 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 - Staged files are Parquet, not CSV: ~0.4 GB/day vs 7.5 GB XML; columnar + compressed; DuckDB reads only
   needed columns; `union_by_name` copes with differing columns per chain; no quoting/encoding issues
   with Hebrew text full of `"` (e.g. `שד.אח""י אילת`). They are a re-parsable cache, not the database.
-- Risk: OpenIsraeliSupermarkets scrape on a self-hosted runner; some chain sites may block GitHub-hosted
-  IPs. Fallback: read the org's daily Kaggle dataset (erlichsefi/israeli-supermarkets-2024) instead of
-  scraping. Victory's first download returned 20 of 70 PriceFull files; a second run fetched the rest,
-  `download.py` therefore makes two passes per file type.
+- Scraping from GitHub-hosted runners works for Shufersal, Dor Alon, Super Yuda, Tiv Taam; Victory times
+  out and comes from the Kaggle dump (below). Victory's first download once returned 20 of 70 PriceFull
+  files; a second run fetched the rest, `download.py` therefore makes two passes per file type.
 
-## Kaggle as a data source (evaluated, not implemented)
+## Kaggle dump (used for Victory in the cloud)
 - https://www.kaggle.com/datasets/erlichsefi/israeli-supermarkets-2024 — the org's daily dump, all chains,
-  parser output as CSV per chain: `<chain>/price_full_file_<chain>.csv`, `promo_full_file_...`,
-  `store_file_...` (+ update files and scraper json). 362 files, 22.5 GB total; our 5 chains' full files
-  ≈ 5.5 GB/day (Shufersal promo_full 1.5 GB). Updated daily (files dated ~10:45 UTC on 2026-12-01).
-- License CC BY-NC-SA 3.0 IGO: non-commercial, attribution, share-alike. The chains' own files carry no
-  such restriction, which is a reason to keep our scraper.
-- Download needs a Kaggle API token (anonymous download returns 404). CSV layout still to be checked:
-  the parser's CSV writer leaves root fields (chainid, file_name, ...) empty after a file's first row.
+  parser output as CSV per chain: `<folder>/price_full_file_<chain>.csv`, `promo_full_file_...`,
+  `store_file_...` (+ update files). 22.5 GB total, Victory full files ≈ 0.45 GB. License CC BY-NC-SA 3.0 IGO
+  (non-commercial, attribution, share-alike); the chains' own files carry no such restriction, so we keep
+  scraping everything we can and use Kaggle only for chains listed in `KAMTSAN_KAGGLE_CHAINS`.
+- Why: laibcatalog.co.il (Victory) times out from GitHub-hosted runners. Set in `daily.yml` with secret
+  `KAGGLE_TOKEN` (new-style `KGAT_...` token, used via the official `kaggle` package as `KAGGLE_API_TOKEN`;
+  raw REST download URLs return 404 with it). Listing versions/files works anonymously.
+- Some daily versions lack a chain (v740 on 2026-12-02 had no Victory CSVs), so `kaggle_source.find_version`
+  takes the newest of the last 5 versions that has it; data older than 2 days is skipped for the day
+  (`price_observations` keeps the chain's history open). The CSV holds ~2 days of files; we keep the latest
+  file per store and stage it under the run date, one parquet per source XML, exactly like `stage.py`.
+- CSV encoding of the dump: a cell equal to the cell above is left empty (not only root fields:
+  itemtype, bisweighted, promotionid...), a real empty value is written as `''`; `promo_full` has the
+  nested `groups` as JSON. `read_dump_csv` forward-fills and maps `''` → empty. Verified for 2026-12-01:
+  stores/prices/promos/promo_items identical row-for-row to our own XML parse (585456 price rows).
