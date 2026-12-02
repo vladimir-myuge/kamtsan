@@ -27,5 +27,5 @@ left join {{ ref('settlements') }} s on s.city_code = try_cast(r.city_raw as int
 -- only trust coordinates geocoded for the current address
 left join {{ ref('store_geo') }} g
        on g.chain_id = r.chain_id and g.store_id = r.store_id
-      and regexp_replace(coalesce(g.address, ''), '\s+', ' ', 'g') = coalesce(r.address, '')
+      and trim(regexp_replace(coalesce(g.address, ''), '\s+', ' ', 'g')) = coalesce(r.address, '')
 where r.rn = 1
