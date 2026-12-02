@@ -12,7 +12,11 @@ DB_PATH = os.environ.get("KAMTSAN_DB") or str(DATA / "kamtsan.duckdb")
 
 # Names are ScraperFactory / ParserFactory members.
 # AM:PM has no scraper of its own: it is a sub-chain of DOR_ALON (with Alonit etc.).
-CHAINS = ["SHUFERSAL", "DOR_ALON", "SUPER_YUDA", "TIV_TAAM", "VICTORY_NEW_SOURCE"]
+CHAINS = [
+    "SHUFERSAL", "DOR_ALON", "SUPER_YUDA", "TIV_TAAM", "VICTORY_NEW_SOURCE",
+    # discount chains, added 2026-12-02
+    "RAMI_LEVY", "OSHER_AD", "KESHET", "YOHANANOF", "HAZI_HINAM", "MAHSANI_ASHUK_NEW_SOURCE", "ZOL_VEBEGADOL",
+]
 
 FILE_TYPES = ["STORE_FILE", "PRICE_FULL_FILE", "PROMO_FULL_FILE"]
 

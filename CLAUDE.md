@@ -13,6 +13,9 @@ N km of a point. Later wrapped in a Telegram bot.
 - **Step 2 (in progress):** geocoding done via Nominatim (`kamtsan/geocode.py`); radius search (haversine) next.
 - **Beer map (done):** static site `web/` (Leaflet + OSM tiles): pick one of the top-10 beer brands or
   "cheapest beer", price per liter pins, cheapest in view highlighted.
+- **Discount chains (in progress, 2026-12-02):** RAMI_LEVY, OSHER_AD, KESHET (קשת טעמים), YOHANANOF,
+  HAZI_HINAM, MAHSANI_ASHUK_NEW_SOURCE, ZOL_VEBEGADOL. Mahsani Ashuk is on laibcatalog.co.il like Victory,
+  so in the cloud it comes from Kaggle too.
 - Later: more chains, intraday Price/Promo update files, product search quality, Telegram bot.
 
 ## Pipeline
@@ -50,6 +53,9 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
   `prices_effective` = prices + best open promo (`promo_*`) + best club/coupon promo (`club_promo_*`) +
   `best_price`, `best_price_per_std`; view `prices_latest` = latest snapshot of `prices_effective`.
   `chain_id` is the GS1 chain code string.
+- **Download by date:** PriceFull/PromoFull are fetched with the scraper's `when_date` = run day
+  (Zol VeBegadol lists 10 days of archive, Hazi Hinam publishes a full file every 3 hours); if a chain has
+  nothing dated that day yet, the previous day. `stage.py` ignores price/promo files older than 2 days.
 - **Several Full files per store per day:** only the latest file (max file_name) per chain/store/snapshot
   is used (`latest_file_only` macro).
 - **Promotions:** `stage.py:flatten_promos` turns the nested Groups format (promotion → group → items)
@@ -86,6 +92,9 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 - Nominatim, 1 req/s, generic User-Agent (no personal data). Results cached in `dbt/seeds/store_geo.csv`
   (kept in git); only stores with a new/changed address are queried. First run ~600 stores ≈ 1.5 h because
   rural addresses ("כביש 4", "צומת ...") fall through up to 4 query variants before the city-centre fallback.
+- Nominatim throttles with HTTP 629 after a few hundred requests in a row. `_get` backs off 30/60/120 s and
+  then raises `Throttled`: the run stops and keeps the cache, the rest is retried next run. A failed request
+  must never be cached as "not found" (it used to fall through to city centre / none).
 - `precision`: `street` or `city` (centre of the settlement). `stores` joins coordinates only if the cached
   address equals the current one. Street hits > 15 km from the city centre are rejected.
 - Tried and rejected: Photon (komoot) does not understand Hebrew addresses. Faster options need keys:

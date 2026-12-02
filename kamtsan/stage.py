@@ -10,8 +10,10 @@ re-running is cheap; use --force to re-parse after a parser upgrade.
 """
 import argparse
 import asyncio
+import datetime as dt
 import logging
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import duckdb
@@ -103,16 +105,29 @@ def _parse_one(chain: str, dump_file, day: str, out_path: str) -> tuple[str, int
     return dump_file.file_name, _write(data, chain, day, out_path)
 
 
+MAX_AGE_DAYS = 2   # PriceFull/PromoFull older than this are ignored (closed stores, archive listings)
+
+
+def _too_old(file_name: str, day: str) -> bool:
+    m = re.search(r"-(20\d{2})(\d{2})(\d{2})", file_name)
+    if not m:
+        return False
+    return (dt.date.fromisoformat(day) - dt.date(int(m[1]), int(m[2]), int(m[3]))).days > MAX_AGE_DAYS
+
+
 def stage(day: str, chains: list[str], force: bool, workers: int) -> None:
-    jobs = []
+    jobs, old = [], 0
     for chain in chains:
         for f in _list_files(day, chain):
             kind = KIND[f.detected_filetype.name]
+            if kind != "stores" and _too_old(f.file_name, day):
+                old += 1
+                continue
             out = STAGED / kind / day / chain / (os.path.splitext(f.file_name)[0] + ".parquet")
             if out.exists() and not force:
                 continue
             jobs.append((chain, f, str(out)))
-    print(f"{day}: {len(jobs)} files to parse")
+    print(f"{day}: {len(jobs)} files to parse ({old} older than {MAX_AGE_DAYS} days ignored)")
     errors = 0
     with ProcessPoolExecutor(max_workers=workers) as pool:
         futs = {pool.submit(_parse_one, c, f, day, o): f.file_name for c, f, o in jobs}

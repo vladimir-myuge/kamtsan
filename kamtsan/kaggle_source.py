@@ -9,7 +9,7 @@ Listing versions/files works without auth (public REST endpoint), downloads do n
 
 License of the dump: CC BY-NC-SA 3.0 IGO (non-commercial, attribution, share-alike).
 
-    python -m kamtsan.kaggle_source [--chains VICTORY_NEW_SOURCE] [--date D]   # needs KAGGLE_TOKEN
+    python -m kamtsan.kaggle_source --chains VICTORY_NEW_SOURCE [--date D]   # needs KAGGLE_TOKEN
 """
 import argparse
 import datetime as dt
@@ -24,7 +24,6 @@ from .config import DATA
 
 DATASET = "erlichsefi/israeli-supermarkets-2024"
 API = "https://www.kaggle.com/api/v1"
-FOLDER = {"VICTORY_NEW_SOURCE": "victorynewsource"}
 FILE = {  # our file type -> CSV name pattern in the dump
     "STORE_FILE": "store_file_{c}.csv",
     "PRICE_FULL_FILE": "price_full_file_{c}.csv",
@@ -52,17 +51,21 @@ def list_files(version: int) -> dict[str, dict]:
             return out
 
 
-def find_version(chain: str, lookback: int = 5) -> tuple[int, dict[str, dict]] | None:
-    """Newest dataset version that has all our file types for the chain."""
-    folder, c = FOLDER[chain], chain.lower()
+def find_files(chain: str, lookback: int = 5) -> dict[str, tuple[int, dict]]:
+    """For each of our file types: (version, file meta) of the newest of the last `lookback` dataset
+    versions that has it. Folder = chain name without underscores (victorynewsource)."""
+    folder, c = chain.lower().replace("_", ""), chain.lower()
+    want = {ft: f"{folder}/{p.format(c=c)}" for ft, p in FILE.items()}
+    found: dict[str, tuple[int, dict]] = {}
     cur = current_version()
     for v in range(cur, cur - lookback, -1):
         files = list_files(v)
-        want = {ft: f"{folder}/{p.format(c=c)}" for ft, p in FILE.items()}
-        if all(n in files for n in want.values()):
-            return v, {ft: files[n] for ft, n in want.items()}
-        print(f"  kaggle v{v}: no {chain} files")
-    return None
+        for ft, name in want.items():
+            if ft not in found and name in files:
+                found[ft] = (v, files[name])
+        if len(found) == len(want):
+            break
+    return found
 
 
 def _api():
@@ -110,55 +113,58 @@ def _file_date(name: str) -> str | None:
     return f"{m[1]}-{m[2]}-{m[3]}" if m else None
 
 
-def stage(chain: str, day: str, max_age_days: int = 2, force: bool = False) -> bool:
+MAX_AGE_DAYS = {"STORE_FILE": 7, "PRICE_FULL_FILE": 2, "PROMO_FULL_FILE": 2}
+
+
+def stage(chain: str, day: str, force: bool = False) -> None:
     """Stage the chain's newest Kaggle files into data/staged/<kind>/<day>/<chain>/ like stage.py does
-    for XML: one parquet per source XML, only the latest file per store. Returns False if skipped."""
+    for XML: one parquet per source XML, only the latest file per store. A file type whose newest data
+    is too old is skipped for the day."""
     from .config import STAGED
     from .stage import KIND, _write, flatten_promos
 
-    found = find_version(chain)
-    if not found:
-        print(f"kaggle: no recent version has {chain}, skipped")
-        return False
-    v, files = found
-    tmp = DATA / "kaggle" / str(v)
-    for ft, meta in files.items():
+    found = find_files(chain)
+    for ft in FILE:
         kind = KIND[ft]
+        if ft not in found:
+            print(f"kaggle: no recent version has {chain} {kind}, skipped")
+            continue
+        v, meta = found[ft]
         out_dir = STAGED / kind / day / chain
         if out_dir.exists() and any(out_dir.glob("*.parquet")) and not force:
             print(f"kaggle: {kind} for {chain} already staged")
             continue
-        path = download(meta["name"], v, tmp)
+        path = download(meta["name"], v, DATA / "kaggle" / str(v))
         df = read_dump_csv(path)
         latest = df["file_name"].map(_file_date).max()
         age = (dt.date.fromisoformat(day) - dt.date.fromisoformat(latest)).days
-        if age > max_age_days:
+        if age > MAX_AGE_DAYS[ft]:
             print(f"kaggle v{v}: newest {chain} {kind} is from {latest} ({age} days old), skipped")
-            return False
+            path.unlink()
+            continue
         # latest file per store (Stores: the latest file overall)
-        key = "storeid" if ft != "STORE_FILE" else None
-        names = (df.groupby(key)["file_name"].max().tolist() if key else [df["file_name"].max()])
+        names = (df.groupby("storeid")["file_name"].max().tolist() if ft != "STORE_FILE"
+                 else [df["file_name"].max()])
         df = df[df["file_name"].isin(set(names))]
         n = 0
         for name, part in df.groupby("file_name", sort=False):
-            out = str(out_dir / (Path(name).stem + ".parquet"))
+            stem = Path(name).stem + ".parquet"
             if ft == "PROMO_FULL_FILE":
                 rows = part.to_dict("records")
                 for r in rows:
                     r["groups"] = json.loads(r["groups"]) if r.get("groups") else None
                 headers, items = flatten_promos(rows)
-                _write(items, chain, day, str(STAGED / "promo_items" / day / chain / (Path(name).stem + ".parquet")))
-                n += _write(headers, chain, day, out)
+                _write(items, chain, day, str(STAGED / "promo_items" / day / chain / stem))
+                n += _write(headers, chain, day, str(out_dir / stem))   # header file last = "done" marker
             else:
-                n += _write(part.to_dict("records"), chain, day, out)
+                n += _write(part.to_dict("records"), chain, day, str(out_dir / stem))
         print(f"kaggle v{v}: {chain} {kind}: {len(names)} files, {n} rows, data from {latest}")
         path.unlink()
-    return True
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--chains", nargs="+", default=list(FOLDER))
+    ap.add_argument("--chains", nargs="+", required=True)
     ap.add_argument("--date", default=dt.date.today().isoformat())
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()

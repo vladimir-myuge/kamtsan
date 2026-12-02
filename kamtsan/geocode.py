@@ -43,16 +43,22 @@ def _get(params: dict) -> list:
     q = urllib.parse.urlencode({**params, "format": "jsonv2", "limit": 1, "countrycodes": "il",
                                 "accept-language": "he"})
     req = urllib.request.Request(f"{URL}?{q}", headers={"User-Agent": USER_AGENT})
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 _last = time.time()
                 return json.load(r)
-        except Exception as e:  # network hiccup / 429
+        except Exception as e:  # network hiccup / 429 / 629 (Nominatim throttling)
             _last = time.time()
             print(f"    retry {attempt + 1}: {e}")
-            time.sleep(5 * (attempt + 1))
-    return []
+            if attempt < 3:
+                time.sleep(30 * 2 ** attempt)
+    # Never turn a failed request into "not found": that would cache a wrong city/none result.
+    raise Throttled(str(params))
+
+
+class Throttled(Exception):
+    """Nominatim keeps refusing requests; stop and keep what we have."""
 
 
 def _km(a, b) -> float:
@@ -161,7 +167,11 @@ def main() -> None:
         todo.append((chain_id, store_id, address, city, name))
     print(f"{len(todo)} stores to geocode ({len(stores)} total)")
     for i, (chain_id, store_id, address, city, name) in enumerate(todo, 1):
-        r = geocode(address, city, name)
+        try:
+            r = geocode(address, city, name)
+        except Throttled:
+            print(f"Nominatim throttling, stopped after {i - 1}/{len(todo)}; the rest is retried next run")
+            break
         cache[(chain_id, store_id)] = {"chain_id": chain_id, "store_id": store_id, "address": address, "city": city, **r}
         print(f"  {i}/{len(todo)} {store_id} {r['precision']:6} {r['query']:12} {address} | {city}")
         if i % 20 == 0:

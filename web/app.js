@@ -4,7 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const PILL_ZOOM = 12;          // below this zoom ordinary stores are dots, not price pills
   const LIST_SIZE = 15;
-  const CHAIN_NAMES = { SHUFERSAL: "Shufersal", DOR_ALON: "Dor Alon", SUPER_YUDA: "Super Yuda", TIV_TAAM: "Tiv Taam", VICTORY_NEW_SOURCE: "Victory" };
+  const CHAIN_NAMES = { SHUFERSAL: "Shufersal", DOR_ALON: "Dor Alon", SUPER_YUDA: "Super Yuda", TIV_TAAM: "Tiv Taam", VICTORY_NEW_SOURCE: "Victory",
+    RAMI_LEVY: "Rami Levy", OSHER_AD: "Osher Ad", KESHET: "Keshet Teamim", YOHANANOF: "Yochananof",
+    HAZI_HINAM: "Hazi Hinam", MAHSANI_ASHUK_NEW_SOURCE: "Mahsanei HaShuk", ZOL_VEBEGADOL: "Zol VeBegadol" };
 
   // brands: [] = any beer (D.offers.all); otherwise per store the cheapest offer among the chosen brands
   const state = { brands: [], promos: true, userLoc: null };
