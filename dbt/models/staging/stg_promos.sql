@@ -18,4 +18,5 @@ select
     cast(snapshot_date as date)                         as snapshot_date
 from {{ source('staged', 'promos') }}
 where promotionid is not null
+  and snapshot_date = (select max(snapshot_date) from {{ source('staged', 'promos') }})   -- latest day only
 {{ latest_file_only() }}

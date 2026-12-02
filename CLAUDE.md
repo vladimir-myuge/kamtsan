@@ -106,14 +106,23 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 - Beer filter is multi-select (checkboxes): with several brands ticked each store shows its cheapest
   offer among them; no brand ticked = "Any beer" (`offers.all`).
 
-## Cloud / deployment (prepared, not live yet)
+## Cloud / deployment (being set up: public GitHub repo, MotherDuck, own scraper as source)
 - Target: GitHub repo + GitHub Actions daily cron (`.github/workflows/daily.yml`) → database in MotherDuck
   (`KAMTSAN_DB=md:kamtsan`, secret `MOTHERDUCK_TOKEN`) → `web/` deployed to GitHub Pages.
 - `KAMTSAN_DB` is read by `kamtsan/config.py` and `dbt/profiles.yml`; default is the local file.
-- History marts are **incremental** so an ephemeral runner (no old raw/staged files) keeps history:
-  `prices`, `promotions`, `promotion_items`, `prices_effective` delete+insert by `snapshot_date`;
-  `stores` by (chain_id, store_id); `products` by barcode (`snapshot_date` = last seen).
-  Locally `dbt build --full-refresh` rebuilds everything from `data/staged`; verified equal row counts.
+- Storage model (fits MotherDuck free tier, 10 GB): staging reads only the latest day of
+  `data/staged`; `prices_effective`, `promotions`, `promotion_items` (only rows with a usable
+  `promo_unit_price`) hold the latest day only; `prices` is ephemeral (its rows live in prices_effective).
+  History = dbt snapshot `price_history` (SCD2 change log on price, promo_price, promo_min_qty,
+  club_promo_price; `valid_from`/`valid_to`, `observed_on` = data date). `stores` and `products` are
+  incremental upserts. First day ≈ 0.5 GB; later days add only changed rows.
+- Delisting: snapshot uses `hard_deletes: invalidate`; `price_observations` feeds back the current history
+  rows of stores absent from today's data, so a missing file/chain closes nothing while an item missing
+  from a store file that did arrive is closed. Tested: 1 delisted item closed, a missing store kept all
+  6504 open rows.
+- Staged files are Parquet, not CSV: ~0.4 GB/day vs 7.5 GB XML; columnar + compressed; DuckDB reads only
+  needed columns; `union_by_name` copes with differing columns per chain; no quoting/encoding issues
+  with Hebrew text full of `"` (e.g. `שד.אח""י אילת`). They are a re-parsable cache, not the database.
 - Risk: OpenIsraeliSupermarkets scrape on a self-hosted runner; some chain sites may block GitHub-hosted
   IPs. Fallback: read the org's daily Kaggle dataset (erlichsefi/israeli-supermarkets-2024) instead of
   scraping. Victory's first download returned 20 of 70 PriceFull files; a second run fetched the rest,

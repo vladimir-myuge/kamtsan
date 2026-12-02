@@ -16,20 +16,6 @@ models:
       - name: barcode
         data_tests: [not_null, unique]
 
-  - name: prices
-    description: Price history per chain/store/barcode/snapshot_date.
-    columns:
-      - name: price
-        data_tests: [not_null]
-    data_tests:
-      - unique_combo:
-          arguments: {columns: [chain_id, store_id, barcode, snapshot_date]}
-      - relationships_combo:
-          arguments:
-            to: ref('stores')
-            columns: [chain_id, store_id]
-          config: {severity: warn}
-
   - name: promotions
     description: PromoFull headers per store and snapshot; is_club_only / requires_coupon flags.
     data_tests:
@@ -43,10 +29,17 @@ models:
           arguments: {columns: [chain_id, store_id, promotion_id, barcode, snapshot_date]}
 
   - name: prices_effective
-    description: prices + best open promotion + best club promotion; best_price / best_price_per_std.
+    description: Latest day. prices + best open promotion + best club promotion; best_price / best_price_per_std.
     columns:
+      - name: price
+        data_tests: [not_null]
       - name: best_price
         data_tests: [not_null]
     data_tests:
       - unique_combo:
           arguments: {columns: [chain_id, store_id, barcode, snapshot_date]}
+      - relationships_combo:
+          arguments:
+            to: ref('stores')
+            columns: [chain_id, store_id]
+          config: {severity: warn}

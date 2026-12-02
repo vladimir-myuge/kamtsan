@@ -17,4 +17,5 @@ select
     cast(snapshot_date as date)                 as snapshot_date
 from {{ source('staged', 'promo_items') }}
 where itemcode is not null and trim(itemcode) not in ('', '0000000000000')
+  and snapshot_date = (select max(snapshot_date) from {{ source('staged', 'promo_items') }})   -- latest day only
 {{ latest_file_only() }}

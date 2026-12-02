@@ -1,5 +1,5 @@
-{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='snapshot_date') }}
--- Incremental: each run (re)writes its snapshot_date; older snapshots stay (history).
+{{ config(materialized='ephemeral') }}
+-- Ephemeral: its rows are all in prices_effective; no separate copy is stored.
 -- Price history: one row per chain/store/barcode/snapshot.
 -- unit_price: as published by the chain, per <unit_price_basis> <unit_price_unit> (e.g. per 100 g).
 -- price_per_std: computed by us, price per 1 kg / 1 l / 1 unit / 1 m (std_unit). First usable of:
@@ -27,7 +27,6 @@ with p as (
             else unit_price_unit
         end as published_std_unit
     from {{ ref('stg_prices') }}
-    {% if is_incremental() %} where snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %}
 ),
 ref_qty as (
     select barcode, mode(qty_std) as ref_qty, mode(qty_std_unit) as ref_unit

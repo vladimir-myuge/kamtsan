@@ -14,3 +14,4 @@ select
     cast(snapshot_date as date)         as snapshot_date
 from {{ source('staged', 'stores') }}
 where try_cast(storeid as integer) is not null
+  and snapshot_date = (select max(snapshot_date) from {{ source('staged', 'stores') }})   -- latest day only

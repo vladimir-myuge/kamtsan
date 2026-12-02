@@ -1,4 +1,5 @@
-{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='snapshot_date') }}
+-- Latest snapshot only; only rows with a usable promo_unit_price are kept (gifts/coupons
+-- without an item price are dropped to save space).
 -- Which barcodes a promotion covers in a store, and the per-unit price it gives.
 --
 -- Semantics of reward_type were inferred from the data (descriptions vs numbers), not from a spec:
@@ -15,7 +16,7 @@
 -- gift/coupon rows and bad data). Everything else keeps promo_unit_price NULL.
 with i as (
     select i.*, p.description, p.start_at, p.end_at, p.club_raw, p.is_club_only, p.requires_coupon
-    from (select * from {{ ref('stg_promo_items') }} {% if is_incremental() %} where snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %}) i
+    from (select * from {{ ref('stg_promo_items') }}) i
     join {{ ref('promotions') }} p using (chain_id, store_id, promotion_id, snapshot_date)
 ),
 priced as (
@@ -58,6 +59,7 @@ select
     min_purchase_amount,
     snapshot_date
 from priced
+where raw_unit_price < regular_price and raw_unit_price >= 0.2 * regular_price
 qualify row_number() over (
     partition by chain_id, store_id, promotion_id, barcode, snapshot_date
     order by group_id

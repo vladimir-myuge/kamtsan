@@ -1,4 +1,4 @@
-{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='snapshot_date') }}
+-- Latest snapshot only. Day-to-day changes are kept by snapshot price_history.
 -- Regular price + best active promotion per chain/store/barcode/snapshot.
 --   promo_*      best deal open to everyone: no club, no coupon, no minimum basket
 --   club_promo_* best deal that needs a club / credit card / coupon (no minimum basket)
@@ -8,8 +8,7 @@
 with active as (
     select *
     from {{ ref('promotion_items') }}
-    where is_active
-      {% if is_incremental() %} and snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %} and promo_unit_price is not null and not requires_min_purchase
+    where is_active and promo_unit_price is not null and not requires_min_purchase
 ),
 open_best as (
     select chain_id, store_id, barcode, snapshot_date,
@@ -46,6 +45,6 @@ select
     least(p.price, coalesce(o.promo_price, p.price))                           as best_price,
     cast(round(p.price_per_std * least(p.price, coalesce(o.promo_price, p.price)) / p.price, 2)
          as decimal(12, 2))                                                    as best_price_per_std
-from (select * from {{ ref('prices') }} {% if is_incremental() %} where snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %}) p
+from (select * from {{ ref('prices') }}) p
 left join open_best o using (chain_id, store_id, barcode, snapshot_date)
 left join club_best c using (chain_id, store_id, barcode, snapshot_date)

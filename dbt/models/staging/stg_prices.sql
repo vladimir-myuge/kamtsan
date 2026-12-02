@@ -17,6 +17,7 @@ with src as (
         try_cast(priceupdatetime as timestamp)  as price_updated_at,
         cast(snapshot_date as date)             as snapshot_date
     from {{ source('staged', 'prices') }}
+    where snapshot_date = (select max(snapshot_date) from {{ source('staged', 'prices') }})   -- latest day only
     {{ latest_file_only() }}
 )
 select

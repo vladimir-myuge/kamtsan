@@ -12,5 +12,4 @@ select
     count(distinct chain_id)    as chains_cnt,
     max(snapshot_date)          as snapshot_date   -- last seen
 from {{ ref('stg_prices') }}
-{% if is_incremental() %} where snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %}
 group by barcode

@@ -1,9 +1,4 @@
 {{ config(materialized='view') }}
--- Prices (with promotions) from the most recent snapshot of each store.
-select p.*
-from {{ ref('prices_effective') }} p
-join (
-    select chain_id, store_id, max(snapshot_date) as snapshot_date
-    from {{ ref('prices') }}
-    group by all
-) l using (chain_id, store_id, snapshot_date)
+-- Current prices with promotions. prices_effective already holds only the latest day;
+-- this view is kept as the stable name used by the report and the web models.
+select * from {{ ref('prices_effective') }}

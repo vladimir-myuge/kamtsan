@@ -1,0 +1,19 @@
+snapshots:
+  - name: price_history
+    description: >
+      Price history as a change log (SCD2): a new row only when the shelf price, the best open deal
+      or the best club deal of an item in a store changes. valid_to is NULL for the current row.
+      An item missing from a store's file that did arrive is closed (delisted). Stores with no file
+      that day are carried over unchanged by price_observations, so a failed download closes nothing.
+      valid_from is the run time; observed_on is the data date of the observation that opened the row.
+    relation: ref('price_observations')
+    config:
+      unique_key: [chain_id, store_id, barcode]
+      strategy: check
+      check_cols: [price, promo_price, promo_min_qty, club_promo_price]
+      hard_deletes: invalidate
+      snapshot_meta_column_names:
+        dbt_valid_from: valid_from
+        dbt_valid_to: valid_to
+        dbt_scd_id: scd_id
+        dbt_updated_at: updated_at

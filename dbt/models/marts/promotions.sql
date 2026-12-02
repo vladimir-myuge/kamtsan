@@ -1,4 +1,4 @@
-{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='snapshot_date') }}
+-- Latest snapshot only (history lives in snapshot price_history).
 -- Promotion headers per store and snapshot (history, like prices).
 select
     chain_id,
@@ -15,7 +15,6 @@ select
     promotion_updated_at,
     snapshot_date
 from {{ ref('stg_promos') }}
-{% if is_incremental() %} where snapshot_date >= (select max(snapshot_date) from {{ this }}) {% endif %}
 qualify row_number() over (
     partition by chain_id, store_id, promotion_id, snapshot_date
     order by promotion_updated_at desc nulls last
