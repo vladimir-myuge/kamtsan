@@ -16,6 +16,10 @@ CHAINS = ["SHUFERSAL", "DOR_ALON", "SUPER_YUDA", "TIV_TAAM", "VICTORY_NEW_SOURCE
 
 FILE_TYPES = ["STORE_FILE", "PRICE_FULL_FILE", "PROMO_FULL_FILE"]
 
+# Chains taken from the OpenIsraeliSupermarkets Kaggle dump instead of being scraped (kaggle_source.py).
+# Set in the cloud for chains whose sites block GitHub-hosted runners (Victory); empty locally.
+KAGGLE_CHAINS = [c for c in os.environ.get("KAMTSAN_KAGGLE_CHAINS", "").split(",") if c.strip()]
+
 
 def connect(read_only: bool = True):
     """Open the project database (local file or MotherDuck)."""

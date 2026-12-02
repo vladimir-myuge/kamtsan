@@ -1,5 +1,6 @@
 """Full refresh: download -> stage (XML -> parquet) -> dbt build -> geocode new stores
 -> rebuild what depends on coordinates -> export web data -> report.
+Chains listed in KAMTSAN_KAGGLE_CHAINS are staged from the Kaggle dump instead of scraped.
 
     python -m kamtsan.pipeline
     python -m kamtsan.pipeline --skip-download          # re-parse/rebuild from raw on disk
@@ -12,7 +13,7 @@ import subprocess
 import sys
 
 from . import download, stage
-from .config import CHAINS, ROOT
+from .config import CHAINS, KAGGLE_CHAINS, ROOT
 
 
 def run_dbt(*args: str) -> None:
@@ -30,11 +31,17 @@ def main() -> None:
     ap.add_argument("--skip-geocode", action="store_true")
     args = ap.parse_args()
 
-    if not args.skip_download:
-        sys.argv = [sys.argv[0], "--date", args.date, "--chains", *args.chains] + (
+    from_kaggle = [c for c in args.chains if c in KAGGLE_CHAINS]
+    scraped = [c for c in args.chains if c not in from_kaggle]
+    if not args.skip_download and scraped:
+        sys.argv = [sys.argv[0], "--date", args.date, "--chains", *scraped] + (
             ["--limit", str(args.limit)] if args.limit else [])
         download.main()
-    stage.stage(args.date, args.chains, args.force_stage, max(1, (os.cpu_count() or 2) - 1))
+    stage.stage(args.date, scraped, args.force_stage, max(1, (os.cpu_count() or 2) - 1))
+    if from_kaggle:
+        from . import kaggle_source
+        for c in from_kaggle:                # a stale or missing dump skips the chain for the day;
+            kaggle_source.stage(c, args.date, force=args.force_stage)   # history keeps its rows open
     run_dbt()
     if not args.skip_geocode:
         from . import geocode

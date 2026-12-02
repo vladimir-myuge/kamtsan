@@ -1,4 +1,4 @@
-# Temporary: inspect the Kaggle CSV layout for Victory. Delete after use.
+# Temporary: stage Victory from Kaggle for a given day and upload the parquet for comparison. Delete after use.
 name: kaggle-probe
 on: workflow_dispatch
 jobs:
@@ -12,11 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip -q install kaggle six duckdb==2.0.1
-      - run: python -m kamtsan.kaggle_source --probe
+          cache: pip
+      - run: pip -q install -r requirements.txt
+      - run: python -m kamtsan.kaggle_source --date 2026-12-01
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: kaggle-probe
-          path: data/kaggle_probe
-          if-no-files-found: ignore
+          name: kaggle-staged
+          path: data/staged

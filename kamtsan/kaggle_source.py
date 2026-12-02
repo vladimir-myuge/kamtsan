@@ -9,11 +9,13 @@ Listing versions/files works without auth (public REST endpoint), downloads do n
 
 License of the dump: CC BY-NC-SA 3.0 IGO (non-commercial, attribution, share-alike).
 
-    python -m kamtsan.kaggle_source --probe       # print CSV headers and sample rows
+    python -m kamtsan.kaggle_source [--chains VICTORY_NEW_SOURCE] [--date D]   # needs KAGGLE_TOKEN
 """
 import argparse
+import datetime as dt
 import json
 import os
+import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -89,45 +91,79 @@ def download(name: str, version: int, dest: Path) -> Path:
     return base
 
 
-def probe(chain: str = "VICTORY_NEW_SOURCE", lines: int = 3000) -> None:
-    import duckdb
+def read_dump_csv(path: Path):
+    """Load a dump CSV and undo its compression.
+
+    The writer leaves a cell empty when it equals the cell above (root fields such as file_name,
+    storeid, but also itemtype, bisweighted, promotionid...), and writes a real empty value as ''.
+    So: empty -> value from the row above, '' -> empty string. Same rows as our own parser output.
+    """
+    import pandas as pd
+
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, na_filter=False, encoding="utf-8")
+    df = df.replace("", pd.NA).ffill().replace("''", "").fillna("")
+    return df.drop(columns=["found_folder"], errors="ignore")
+
+
+def _file_date(name: str) -> str | None:
+    m = re.search(r"-(20\d{2})(\d{2})(\d{2})", name)
+    return f"{m[1]}-{m[2]}-{m[3]}" if m else None
+
+
+def stage(chain: str, day: str, max_age_days: int = 2, force: bool = False) -> bool:
+    """Stage the chain's newest Kaggle files into data/staged/<kind>/<day>/<chain>/ like stage.py does
+    for XML: one parquet per source XML, only the latest file per store. Returns False if skipped."""
+    from .config import STAGED
+    from .stage import KIND, _write, flatten_promos
 
     found = find_version(chain)
     if not found:
-        raise SystemExit("no version with the chain")
+        print(f"kaggle: no recent version has {chain}, skipped")
+        return False
     v, files = found
-    out = DATA / "kaggle_probe"
-    out.mkdir(parents=True, exist_ok=True)
+    tmp = DATA / "kaggle" / str(v)
     for ft, meta in files.items():
-        print(f"=== v{v} {meta['name']} {meta['totalBytes']} bytes, created {meta['creationDate']}")
-        path = download(meta["name"], v, DATA / "kaggle" / str(v))
-        with open(path, "rb") as src, open(out / path.name, "wb") as dst:
-            for i, line in enumerate(src):
-                if i >= lines:
-                    break
-                dst.write(line)
-        con = duckdb.connect()
-        rel = f"read_csv('{path.as_posix()}', all_varchar=true, header=true)"
-        cols = [r[0] for r in con.execute(f"describe select * from {rel}").fetchall()]
-        print("columns:", cols)
-        print("rows:", con.execute(f"select count(*) from {rel}").fetchone()[0])
-        for c in ("file_name", "chainid", "storeid", "subchainid", "bikoretno"):
-            if c in cols:
-                n = con.execute(f"select count(*) filter (where {c} is null or trim({c}) = ''), "
-                                f"count(distinct {c}) from {rel}").fetchone()
-                print(f"  {c}: empty={n[0]} distinct={n[1]}")
-        if "file_name" in cols:
-            print("  file_name dates:", con.execute(
-                f"select regexp_extract(file_name, '-(20[0-9]{{6}})', 1) d, count(distinct file_name), count(*) "
-                f"from {rel} group by 1 order by 1").fetchall())
+        kind = KIND[ft]
+        out_dir = STAGED / kind / day / chain
+        if out_dir.exists() and any(out_dir.glob("*.parquet")) and not force:
+            print(f"kaggle: {kind} for {chain} already staged")
+            continue
+        path = download(meta["name"], v, tmp)
+        df = read_dump_csv(path)
+        latest = df["file_name"].map(_file_date).max()
+        age = (dt.date.fromisoformat(day) - dt.date.fromisoformat(latest)).days
+        if age > max_age_days:
+            print(f"kaggle v{v}: newest {chain} {kind} is from {latest} ({age} days old), skipped")
+            return False
+        # latest file per store (Stores: the latest file overall)
+        key = "storeid" if ft != "STORE_FILE" else None
+        names = (df.groupby(key)["file_name"].max().tolist() if key else [df["file_name"].max()])
+        df = df[df["file_name"].isin(set(names))]
+        n = 0
+        for name, part in df.groupby("file_name", sort=False):
+            out = str(out_dir / (Path(name).stem + ".parquet"))
+            if ft == "PROMO_FULL_FILE":
+                rows = part.to_dict("records")
+                for r in rows:
+                    r["groups"] = json.loads(r["groups"]) if r.get("groups") else None
+                headers, items = flatten_promos(rows)
+                _write(items, chain, day, str(STAGED / "promo_items" / day / chain / (Path(name).stem + ".parquet")))
+                n += _write(headers, chain, day, out)
+            else:
+                n += _write(part.to_dict("records"), chain, day, out)
+        print(f"kaggle v{v}: {chain} {kind}: {len(names)} files, {n} rows, data from {latest}")
+        path.unlink()
+    return True
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--probe", action="store_true")
+    ap.add_argument("--chains", nargs="+", default=list(FOLDER))
+    ap.add_argument("--date", default=dt.date.today().isoformat())
+    ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
-    if args.probe:
-        probe()
+    for c in args.chains:
+        stage(c, args.date, force=args.force)
 
 
 if __name__ == "__main__":
