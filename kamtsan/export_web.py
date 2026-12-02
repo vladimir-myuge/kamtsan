@@ -9,9 +9,8 @@ import datetime as dt
 import json
 from decimal import Decimal
 
-import duckdb
 
-from .config import DB_PATH, ROOT
+from .config import ROOT, connect
 
 OUT = ROOT / "web" / "data" / "beer.js"
 
@@ -31,7 +30,7 @@ def _num(v):
 
 
 def main() -> None:
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect()
     brands = _rows(con, "select brand_id, name_en, name_he, stores from web_beer_brands order by rank")
     rows = _rows(con, """
         select p.* from web_beer_prices p

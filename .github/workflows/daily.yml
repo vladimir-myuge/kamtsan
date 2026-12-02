@@ -42,6 +42,9 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      - name: Create MotherDuck database if missing
+        run: python -c "import duckdb; duckdb.connect('md:').execute('create database if not exists kamtsan')"
+
       - name: Pipeline
         run: python -m kamtsan.pipeline
 

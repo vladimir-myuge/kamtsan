@@ -15,3 +15,12 @@ DB_PATH = os.environ.get("KAMTSAN_DB") or str(DATA / "kamtsan.duckdb")
 CHAINS = ["SHUFERSAL", "DOR_ALON", "SUPER_YUDA", "TIV_TAAM", "VICTORY_NEW_SOURCE"]
 
 FILE_TYPES = ["STORE_FILE", "PRICE_FULL_FILE", "PROMO_FULL_FILE"]
+
+
+def connect(read_only: bool = True):
+    """Open the project database (local file or MotherDuck)."""
+    import duckdb
+
+    if DB_PATH.startswith("md:"):
+        return duckdb.connect(DB_PATH)          # MotherDuck: read_only is not a file-level lock there
+    return duckdb.connect(DB_PATH, read_only=read_only)

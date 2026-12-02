@@ -6,9 +6,8 @@
 import argparse
 import sys
 
-import duckdb
 
-from .config import DB_PATH
+from .config import connect
 
 
 def show(con, title: str, sql: str, params=None) -> None:
@@ -28,7 +27,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=15)
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect()
 
     show(con, "Stores and products per chain (latest snapshot)", """
         with s as (select chain, count(*) stores, count(city_code) with_city_code,

@@ -23,9 +23,8 @@ import time
 import urllib.parse
 import urllib.request
 
-import duckdb
 
-from .config import DB_PATH, ROOT
+from .config import ROOT, connect
 
 GEO_CSV = ROOT / "dbt" / "seeds" / "store_geo.csv"
 URL = "https://nominatim.openstreetmap.org/search"
@@ -146,7 +145,7 @@ def main() -> None:
     ap.add_argument("--retry-city", action="store_true")
     args = ap.parse_args()
 
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect()
     stores = con.execute("select chain_id, store_id::varchar, coalesce(address, ''), coalesce(city, ''), coalesce(name, '') "
                          "from stores").fetchall()
     con.close()
