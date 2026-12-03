@@ -58,6 +58,7 @@ select
     chain_id,
     store_id,
     barcode,
+    item_name,      -- the chain's own name: item_type=0 codes collide across chains, products.name may not fit
     price,
     unit_price,
     unit_price_unit,

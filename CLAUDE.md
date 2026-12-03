@@ -16,7 +16,9 @@ N km of a point. Later wrapped in a Telegram bot.
 - **Discount chains (in progress, 2026-12-02):** RAMI_LEVY, OSHER_AD, KESHET (קשת טעמים), YOHANANOF,
   HAZI_HINAM, MAHSANI_ASHUK_NEW_SOURCE, ZOL_VEBEGADOL. In the cloud Mahsani Ashuk (laibcatalog.co.il like
   Victory, timeout) and Hazi Hinam (shop.hazi-hinam.co.il answers 403 to GitHub IPs) come from Kaggle too.
-- Later: more chains, intraday Price/Promo update files, product search quality, Telegram bot.
+- **Telegram bot (in progress, 2026-12-03):** `kamtsan/bot.py`, `/price <query>` → nearest store's cheapest
+  offer + cheapest within 500 m. Not hosted yet (runs where started, long polling).
+- Later: more chains, intraday Price/Promo update files, product search quality.
 
 ## Pipeline
 ```
@@ -28,6 +30,7 @@ python -m kamtsan.report [--q "חלב"]                   # coverage stats + sam
 python -m kamtsan.geocode [--retry-city]              # new/changed stores → dbt/seeds/store_geo.csv
 python -m kamtsan.export_web                          # web_beer_* tables → web/data/beer.js
 python -m http.server 8000 -d web                     # open http://localhost:8000
+TELEGRAM_BOT_TOKEN=... python -m kamtsan.bot          # Telegram bot, long polling
 ```
 Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
 
@@ -114,6 +117,18 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
   (spread on a small circle). URL hash keeps brands/promo toggle/view: `#b=goldstar,maccabi&p=1&z=14&ll=32.08,34.78`.
 - Beer filter is multi-select (checkboxes): with several brands ticked each store shows its cheapest
   offer among them; no brand ticked = "Any beer" (`offers.all`).
+
+## Telegram bot (kamtsan/bot.py)
+- Plain Bot API over urllib, long polling (no webhook/public URL, no extra dependency). Token only from env
+  `TELEGRAM_BOT_TOKEN`; HTTP errors are reported without the URL (it contains the token).
+- Groups with privacy mode on: the bot sees only commands and replies to itself. Location = the message the
+  command replies to, or a location sent as a reply to the bot's ForceReply prompt, or the user's last
+  location in the chat (memory only, 3 h). Private chat: request_location keyboard, plain text = query.
+- Search: `prices_latest.item_name` (the chain's own name, added because item_type=0 codes collide across
+  chains); every query word must start a word of the name; a few Russian/English words are translated
+  (`WORDS`). Only street-precision stores. Offers compared per std unit (the mode among matches); per-unit
+  price < 30% of the median is dropped as a pack-size error. Leading number in the query = radius in m.
+- DB: MotherDuck keeps one connection; a local file is opened read-only per query so the pipeline can write.
 
 ## Cloud / deployment (live: github.com/vladimir-myuge/kamtsan → vladimir-myuge.github.io/kamtsan)
 - Target: GitHub repo + GitHub Actions daily cron (`.github/workflows/daily.yml`) → database in MotherDuck
