@@ -16,8 +16,9 @@ N km of a point. Later wrapped in a Telegram bot.
 - **Discount chains (in progress, 2026-12-02):** RAMI_LEVY, OSHER_AD, KESHET (קשת טעמים), YOHANANOF,
   HAZI_HINAM, MAHSANI_ASHUK_NEW_SOURCE, ZOL_VEBEGADOL. In the cloud Mahsani Ashuk (laibcatalog.co.il like
   Victory, timeout) and Hazi Hinam (shop.hazi-hinam.co.il answers 403 to GitHub IPs) come from Kaggle too.
-- **Telegram bot (in progress, 2026-12-03):** `kamtsan/bot.py`, `/price <query>` → nearest store's cheapest
-  offer + cheapest within 500 m. Not hosted yet (runs where started, long polling).
+- **Telegram beer bot (in progress, 2026-12-05):** `kamtsan/bot.py`, `/beer [brands] [radius]` → cheapest beer
+  per liter in the nearest store + cheapest stores within 500 m. Beer only for now (user's choice; an all-products
+  version was built and dropped). Not hosted yet (runs where started, long polling).
 - Later: more chains, intraday Price/Promo update files, product search quality.
 
 ## Pipeline
@@ -123,11 +124,10 @@ Windows: set `PYTHONIOENCODING=utf-8` when printing Hebrew to the console.
   `TELEGRAM_BOT_TOKEN`; HTTP errors are reported without the URL (it contains the token).
 - Groups with privacy mode on: the bot sees only commands and replies to itself. Location = the message the
   command replies to, or a location sent as a reply to the bot's ForceReply prompt, or the user's last
-  location in the chat (memory only, 3 h). Private chat: request_location keyboard, plain text = query.
-- Search: `prices_latest.item_name` (the chain's own name, added because item_type=0 codes collide across
-  chains); every query word must start a word of the name; a few Russian/English words are translated
-  (`WORDS`). Only street-precision stores. Offers compared per std unit (the mode among matches); per-unit
-  price < 30% of the median is dropped as a pack-size error. Leading number in the query = radius in m.
+  location in the chat (memory only, 3 h). Private chat: request_location keyboard, plain text = brands.
+- Data = `web_beer_prices` (same as the map: fixed volumes, suspects dropped), street-precision stores only.
+  Brands from seed `beer_brands` + Russian spellings in `RU_BRANDS`; prefixes ≥ 3 letters match.
+  Leading number = radius in m. Answer links to the map with the same brands and point.
 - DB: MotherDuck keeps one connection; a local file is opened read-only per query so the pipeline can write.
 
 ## Cloud / deployment (live: github.com/vladimir-myuge/kamtsan → vladimir-myuge.github.io/kamtsan)
